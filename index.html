@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Gwresogi camera</title>
+<style>
+html,body{margin:0;height:100%;background:#0d2518;color:#fff;font:16px Comfortaa,system-ui}
+body{display:flex;flex-direction:column;height:100dvh}
+header,footer{padding:10px;display:flex;gap:10px;align-items:center;justify-content:space-between}
+video{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
+button{font:inherit;border:0;border-radius:10px;padding:12px 18px;background:#fff;color:#0d2518}
+#shutter{width:74px;height:74px;border-radius:50%;border:6px solid #74b731;padding:0}
+#done{background:#74b731;font-weight:bold}button:disabled{opacity:.4}
+#strip{display:flex;gap:6px;overflow-x:auto;padding:0 10px;min-height:66px}
+figure{margin:0;position:relative;flex:none}img{width:62px;height:62px;object-fit:cover;border-radius:8px}
+figure button{position:absolute;top:0;right:0;padding:0;width:26px;height:26px;border-radius:50%}
+#msg{padding:0 10px;min-height:1.4em}
+</style></head><body>
+<header><strong id="section">Photos</strong><span id="count">0 taken</span></header>
+<video id="video" autoplay playsinline muted></video>
+<div id="msg" role="status" aria-live="polite"></div>
+<div id="strip"></div>
+<footer><button id="close">Close</button><button id="shutter" aria-label="Take photo" disabled></button><button id="done" disabled>Done</button></footer>
+<script>
+// Holds no company data. Photos stay on the phone until they are handed back to the
+// signed-in uploader that opened this page.
+const OPENER_ORIGIN=/^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/;
+const ALLOW=(window.GW_ALLOWED_ORIGINS||[]);
+const allowed=o=>OPENER_ORIGIN.test(o)||ALLOW.includes(o);
+const $=id=>document.getElementById(id);
+const photos=[];let sent=false,capture=null,track=null;
+const [section,owner]=location.hash.slice(1).split('|').map(v=>decodeURIComponent(v||''));
+window.addEventListener('hashchange',()=>location.reload());
+$('section').textContent=section||'Photos';
+const store=new Promise(res=>{try{const r=indexedDB.open('gw-camera',1);r.onupgradeneeded=()=>r.result.createObjectStore('photos',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>res(null);}catch(e){res(null);}});
+const tx=async(mode,fn)=>{const db=await store;if(!db)return;return new Promise(res=>{const t=db.transaction('photos',mode),r=fn(t.objectStore('photos'));t.oncomplete=()=>res(r&&r.result);t.onerror=()=>res();});};
+function render(){
+  const strip=$('strip');strip.textContent='';
+  photos.forEach(p=>{const f=document.createElement('figure'),i=document.createElement('img'),x=document.createElement('button');
+    i.src=p.url;i.alt=p.name;x.textContent='×';x.setAttribute('aria-label','Delete photo');
+    x.onclick=()=>{photos.splice(photos.indexOf(p),1);URL.revokeObjectURL(p.url);tx('readwrite',s=>s.delete(p.id));render();};
+    f.append(i,x);strip.append(f);});
+  strip.scrollLeft=strip.scrollWidth;
+  $('count').textContent=photos.length+' taken';$('done').disabled=!photos.length;
+}
+function add(p){p.url=URL.createObjectURL(p.blob);photos.push(p);render();}
+async function start(){
+  if(!owner||!section){$('msg').textContent='Open the camera from a survey, using Take Photos.';return;}
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:4032},height:{ideal:3024}}});
+    $('video').srcObject=stream;track=stream.getVideoTracks()[0];
+    if(window.ImageCapture)capture=new ImageCapture(track);
+    $('shutter').disabled=false;
+  }catch(e){$('msg').textContent='Camera not available. Allow camera access, or close this and use the gallery button.';}
+}
+async function grab(){
+  // Full-resolution stills where the phone supports it, otherwise the video frame.
+  if(capture){try{return await capture.takePhoto();}catch(e){}}
+  const v=$('video'),c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;
+  c.getContext('2d').drawImage(v,0,0);
+  return new Promise(res=>c.toBlob(res,'image/jpeg',0.92));
+}
+$('shutter').onclick=async()=>{
+  const blob=await grab();if(!blob)return;
+  const id=crypto.randomUUID(),p={id,name:id+'.jpg',blob,section,owner};
+  await tx('readwrite',s=>s.put(p));add(p);
+  $('video').animate([{opacity:.2},{opacity:1}],200);
+};
+$('done').onclick=()=>{
+  if(!window.opener){$('msg').textContent='The survey screen has closed. Reopen it and press Take Photos: these photos are kept.';return;}
+  $('msg').textContent='Sending '+photos.length+' photos…';$('done').disabled=true;sent=false;
+  // Ask who is listening first; photos are only sent once the signed-in uploader has answered.
+  window.opener.postMessage({type:'gw-hello'},'*');
+  setTimeout(()=>{if(!sent){$('msg').textContent='Not received. Keep this page open and try Done again.';$('done').disabled=false;}},8000);
+};
+window.addEventListener('message',async e=>{
+  if(!allowed(e.origin)||e.source!==window.opener||!e.data)return;
+  if(e.data.type==='gw-ready'){window.opener.postMessage({type:'gw-photos',owner,section,photos:photos.map(p=>({id:p.id,name:p.name,blob:p.blob}))},e.origin);return;}
+  if(e.data.type!=='gw-received')return;
+  sent=true;
+  for(const p of photos.splice(0)){URL.revokeObjectURL(p.url);await tx('readwrite',s=>s.delete(p.id));}
+  render();window.close();
+});
+$('close').onclick=()=>window.close();
+(async()=>{const kept=await tx('readonly',s=>s.getAll());(kept||[]).filter(p=>p.owner===owner&&p.section===section).forEach(add);start();})();
+</script></body></html>
