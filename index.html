@@ -29,7 +29,7 @@ const ALLOW=(window.GW_ALLOWED_ORIGINS||[]);
 const allowed=o=>OPENER_ORIGIN.test(o)||ALLOW.includes(o);
 const $=id=>document.getElementById(id);
 const photos=[];let sent=false,capture=null,track=null;
-const [section,owner]=location.hash.slice(1).split('|').map(v=>decodeURIComponent(v||''));
+const [section,owner]=location.hash.slice(1).split(/\||%7C/i).map(v=>decodeURIComponent(v||''));
 window.addEventListener('hashchange',()=>location.reload());
 $('section').textContent=section||'Photos';
 const store=new Promise(res=>{try{const r=indexedDB.open('gw-camera',1);r.onupgradeneeded=()=>r.result.createObjectStore('photos',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>res(null);}catch(e){res(null);}});
@@ -67,21 +67,23 @@ $('shutter').onclick=async()=>{
   $('video').animate([{opacity:.2},{opacity:1}],200);
 };
 $('done').onclick=()=>{
-  if(!window.opener){$('msg').textContent=photos.length+' saved on this phone, not uploaded yet. When you have signal, open the saved survey and press Upload Survey Photos, choose '+section+', then Take Photos.';return;}
+  if(!window.opener){$('msg').textContent=photos.length+' saved on this phone, not uploaded yet. When you have signal, open the saved survey and press Upload Survey Photos, then Take Photos and Done: all sections go together.';return;}
   $('msg').textContent='Sending '+photos.length+' photos…';$('done').disabled=true;sent=false;
   // Ask who is listening first; photos are only sent once the signed-in uploader has answered.
   window.opener.postMessage({type:'gw-hello'},'*');
   setTimeout(()=>{if(!sent){$('msg').textContent='Not received. Keep this page open and try Done again.';$('done').disabled=false;}},8000);
 };
-window.addEventListener('message',async e=>{
+let batch=[];
+  function send(origin){const sec=photos[0].section;batch=photos.filter(p=>p.section===sec);window.opener.postMessage({type:'gw-photos',owner,section:sec,photos:batch.map(p=>({id:p.id,name:p.name,blob:p.blob}))},origin);}
+  window.addEventListener('message',async e=>{
   if(!allowed(e.origin)||e.source!==window.opener||!e.data)return;
-  if(e.data.type==='gw-ready'){window.opener.postMessage({type:'gw-photos',owner,section,photos:photos.map(p=>({id:p.id,name:p.name,blob:p.blob}))},e.origin);return;}
+  if(e.data.type==='gw-ready'){send(e.origin);return;}
   if(e.data.type!=='gw-received')return;
   sent=true;
-  for(const p of photos.splice(0)){URL.revokeObjectURL(p.url);await tx('readwrite',s=>s.delete(p.id));}
-  render();window.close();
+  for(const p of batch){photos.splice(photos.indexOf(p),1);URL.revokeObjectURL(p.url);await tx('readwrite',s=>s.delete(p.id));}
+  batch=[];render();if(photos.length){send(e.origin);return;}window.close();
 });
 $('close').onclick=()=>window.close();
   if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-(async()=>{const kept=await tx('readonly',s=>s.getAll());(kept||[]).filter(p=>p.owner===owner&&p.section===section).forEach(add);start();})();
+(async()=>{const kept=await tx('readonly',s=>s.getAll());(kept||[]).filter(p=>p.owner===owner&&(window.opener||p.section===section)).forEach(add);start();})();
 </script></body></html>
