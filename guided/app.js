@@ -386,13 +386,16 @@ function payload_(S,out){
    heating[f.k]=Array.isArray(v)?v.join(', '):(f.t==='located'?lv(A,f.k):(v||''));if(f.t==='located')heating[f.k+' Status']=A[f.k+' Status']||(heating[f.k]?'Recorded':'');});}
  return{kind:'survey',survey:sv,roofs:S.roofs.map(r=>Object.assign({},r,{GroundMounted:r.ground?'Yes':'',RoofLabel:r.ground?'Ground mount':r.RoofLabel,RoofID:r.id})),rooms,equipment,heating,newCustomer:S.newCustomer||null};
 }
-function render_status(){const n=$('net');n.textContent=navigator.onLine?'online':'no signal - saved on this phone';if(S&&S.id&&$('main').dataset.step==='review')drawReview();}
+function signInAgain(){const o=E('div',{style:'position:fixed;inset:0;background:rgba(13,37,24,.92);z-index:99;display:flex;align-items:center;justify-content:center;padding:20px'},E('div',{cls:'card',style:'max-width:360px;width:100%'},E('h3',{},'Sign in again'),E('p',{},'Your surveys are safe on this phone. Sign in to send them.'),E('div',{id:'gbtn2'}),E('button',{style:'margin-top:12px',on:{click:()=>o.remove()}},'Close')));document.body.append(o);
+ if(window.google&&google.accounts){google.accounts.id.initialize({client_id:CFG.clientId,hd:CFG.domain,callback:x=>{const p=parse(x.credential);if(!p||p.hd!==CFG.domain)return alert('Please use your Gwresogi account.');tokenInfo={raw:x.credential,exp:p.exp};AUTH_NEEDED=false;o.remove();render_status();kick();}});google.accounts.id.renderButton($('gbtn2'),{theme:'filled_blue',size:'large',text:'signin_with'});}}
+function render_status(){const n=$('net');n.onclick=null;n.textContent=navigator.onLine?'online':'no signal - saved on this phone';if(AUTH_NEEDED&&navigator.onLine&&!MOCK){n.textContent='Tap to sign in - surveys waiting';n.style.textDecoration='underline';n.onclick=signInAgain;}else n.style.textDecoration='';if(S&&S.id&&$('main').dataset.step==='review')drawReview();}
 /* ---------- auth (Google, Gwresogi accounts only) ---------- */
-let tokenInfo=null;
+let tokenInfo=null,AUTH_NEEDED=false;
 function parse(t){try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));}catch(e){return null;}}
 async function getToken(){
  if(tokenInfo&&tokenInfo.exp*1000>Date.now()+60000)return tokenInfo.raw;
- return new Promise((res,rej)=>{if(!window.google||!google.accounts)return rej(new Error('Sign in needed'));
+ return new Promise((res0,rej0)=>{let done=false;const to=setTimeout(()=>{if(!done){done=true;AUTH_NEEDED=true;render_status();rej0(new Error('Sign in needed'));}},15000);const res=v=>{if(done)return;done=true;clearTimeout(to);AUTH_NEEDED=false;res0(v);};const rej=e=>{if(done)return;done=true;clearTimeout(to);AUTH_NEEDED=true;render_status();rej0(e);};
+  if(!window.google||!google.accounts)return rej(new Error('Sign in needed'));
   google.accounts.id.initialize({client_id:CFG.clientId,hd:CFG.domain,auto_select:true,callback:r=>{const p=parse(r.credential);if(!p||p.hd!==CFG.domain)return rej(new Error('Use your Gwresogi account'));tokenInfo={raw:r.credential,exp:p.exp};res(r.credential);}});
   google.accounts.id.prompt(n=>{if(n.isNotDisplayed&&n.isNotDisplayed()||n.isSkippedMoment&&n.isSkippedMoment())rej(new Error('Sign in needed'));});});
 }
@@ -593,9 +596,9 @@ async function drawReview(){
  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
  await ensureUser();
  CUSTOMERS=(await kvGet('customers'))||[];
- try{const r=await api({action:'customers'});CUSTOMERS=r.customers;await kvSet('customers',CUSTOMERS);}catch(e){}
  const cur=(await allSurveys()).filter(s=>!s.acked).sort((a,b)=>b.created-a.created)[0];
  if(cur){S=cur;draw();}else home();
  kick();
+ api({action:'customers'}).then(async r=>{CUSTOMERS=r.customers;await kvSet('customers',CUSTOMERS);}).catch(()=>{});
  window.__gw={get S(){return S;},draw,home};
 })();

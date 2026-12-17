@@ -1,5 +1,5 @@
 // Caches the app shell only. No customer data or photos are ever cached here.
-const C='gw-guided-v3',F=['./','index.html','app.js','config.js','manifest.json'];
+const C='gw-guided-v4',F=['./','index.html','app.js','config.js','manifest.json'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin)return;
