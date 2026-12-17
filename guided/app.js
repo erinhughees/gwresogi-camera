@@ -327,7 +327,8 @@ function roomOut(r,i,all,housing){
   const tv=wins.filter(x=>x['Trickle Vent']==='Yes');if(housing){o['Trickle Vent Count']=String(tv.length);const sz=tv.map(x=>x['Trickle Vent Size (mm²)']).filter(Boolean)[0];if(sz)o['Trickle Vent Size (mm²)']=sz;}}
  o['Room Notes']=notes.join('\n');return o;
 }
-function payload(S,out){
+function payload(sv,out){const prev=S;S=sv;try{return payload_(sv,out);}finally{S=prev;}}
+function payload_(S,out){
  out=out||[];
  const A=S.A,housing=has('Social housing',S),svc=has(SERVICE,S);
  const base={SurveyID:S.id,CustomerID:S.customerId,SurveyDate:new Date(S.created).toISOString().slice(0,10),SurveyorEmail:USER&&USER.email,'Surveyor Name':USER&&USER.name,SurveyType:(A.types||[]).join(', '),LatitudeLongitude:A.gps||''};
@@ -351,7 +352,7 @@ function payload(S,out){
   sv['Missing Evidence and Follow-up Actions']=[cantList(fs,A)].concat(out).filter(Boolean).join('\n');
   const L=f=>rooms.map(r=>f(r)).filter(Boolean).join('\n');
   sv['Property Condition and Floorplan Notes']=A.SurveyorNotes||'';
-  sv['Room Heat Loss, Radiators and Pipe Routes']=L(r=>r['Room Name']+': '+[[r['Room Length (m)'],r['Room Width (m)'],r['Ceiling Height (m)']].filter(Boolean).join(' x ')+' m',r['Heating Emitter']].filter(Boolean).join(', ')+(r['Room Notes']?'\n'+r['Room Notes']:''));
+  sv['Room Heat Loss, Radiators and Pipe Routes']=L(r=>r['Room Name']+': '+[[r['Room Length (m)'],r['Room Width (m)'],r['Ceiling Height (m)']].filter(Boolean).join(' x ')].filter(Boolean).map(x=>x+' m').concat(r['Heating Emitter']||[]).join(', ')+(r['Room Notes']?'\n'+r['Room Notes']:''));
   sv['Extract Fans and Ventilation Strategy Notes']=[A['Ventilation Strategy']].concat(rooms.map(r=>r['Extract Fan']?r['Room Name']+': extract fan '+r['Extract Fan'].toLowerCase()+(r['Extract Fan Flow Rate (l/s)']?' '+r['Extract Fan Flow Rate (l/s)']+' l/s':''):'')).filter(Boolean).join('\n');
   sv['Window and French Door Trickle Vent Notes']=L(r=>r['Trickle Vent Count']!==undefined?r['Room Name']+': '+r['Trickle Vent Count']+' trickle vent(s)'+(r['Trickle Vent Size (mm²)']?', '+r['Trickle Vent Size (mm²)']+' mm²':''):'');
   sv['Internal Door Undercut Notes']=L(r=>r['Undercut Needed']?r['Room Name']+': undercut '+(r['Undercut Needed']==='Yes'?'needed'+(r['Existing Undercut mm']?' (existing '+r['Existing Undercut mm']+' mm)':''):'not needed'):'');
